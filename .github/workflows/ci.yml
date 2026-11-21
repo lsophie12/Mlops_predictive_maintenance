@@ -22,7 +22,7 @@ jobs:
         run: uv python install 3.12
 
       - name: Installer les dépendances
-        run: uv sync --group dev --group training
+        run: uv sync --group dev --group eda --group training
 
       - name: Vérifier le code avec ruff
         run: uv run ruff check src tests
