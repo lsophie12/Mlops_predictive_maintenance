@@ -35,11 +35,4 @@ EXPOSE 8000
 
 # Démarrer l'application FastAPI avec Uvicorn.
 # 0.0.0.0 rend l'API accessible depuis l'extérieur du conteneur.
-CMD [
-    "uvicorn", 
-    "api.app:app", 
-    "--host", 
-    "0.0.0.0", 
-    "--port", 
-    "8000"
-]
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]
