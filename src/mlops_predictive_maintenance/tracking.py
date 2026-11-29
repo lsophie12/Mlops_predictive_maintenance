@@ -31,7 +31,7 @@ def log_training_run(
     tracking_uri: str | None = None,
 ) -> str:
     """Enregistre le résultat d'un entraînement dans MLflow."""
-    import mlflow
+    import mlflow  # noqa: I001
     import mlflow.sklearn
 
     default_uri = f"sqlite:///{Path('mlflow.db').resolve()}"
