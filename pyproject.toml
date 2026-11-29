@@ -2,7 +2,7 @@
 name = "mlops-predictive-maintenance"
 version = "0.1.0"
 description = "Pipeline MLOps pour la maintenance prédictive"
-readme = "README.md"
+#readme = "README.md"
 authors = [
     { name = "Sophie"}
 ]
@@ -14,6 +14,12 @@ requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+api = [
+    "fastapi>=0.165.0",
+    "httpx2>=2.16.2",
+    "pandas>=2.2,<3",
+    "uvicorn>=0.54.0",
+]
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -22,9 +28,26 @@ eda = [
     "ipykernel>=7.4.0",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
-    "pandas>=3.1.1",
+    "pandas>=2.2,<3",
     "seaborn>=0.13.2",
+]
+monitoring = [
+    "evidently>=0.7.23",
+]
+streamlit = [
+    "requests>=2.34.2",
+    "streamlit>=1.67.0",
+]
+tracking = [
+    "boto3>=1.44.9",
+    "mlflow>=3.18.0",
+    "psycopg[binary]>=3.3.9",
 ]
 training = [
     "scikit-learn>=1.9.1",
+    "xgboost>=3.4.1",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

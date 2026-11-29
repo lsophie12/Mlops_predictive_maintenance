@@ -3,7 +3,7 @@
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from .feature_engineering import (
     ENGINEERED_FEATURES,
@@ -27,8 +27,11 @@ def validate_raw_schema(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, RAW_FEATURES].copy()
 
 
-def build_preprocessor() -> Pipeline:
+def build_preprocessor(scale_numeric: bool = False) -> Pipeline:
     """Construit le préprocesseur commun à l'entraînement et à l'inférence."""
+    numeric_transformer = (
+        Pipeline([("scaler", StandardScaler())]) if scale_numeric else "passthrough"
+    )
     column_transformer = ColumnTransformer(
         transformers=[
             (
@@ -38,7 +41,7 @@ def build_preprocessor() -> Pipeline:
             ),
             (
                 "numerical",
-                "passthrough",
+                numeric_transformer,
                 [
                     "air_temperature_k",
                     "process_temperature_k",

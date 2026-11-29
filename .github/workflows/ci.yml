@@ -23,7 +23,7 @@ jobs:
         run: uv python install 3.12
 
       - name: Installer les dépendances
-        run: uv sync --group dev --group eda --group training
+        run: uv sync --group dev --group eda --group training --group api --group streamlit --group monitoring
 
       - name: Vérifier le code avec ruff
         run: uv run ruff check src tests
@@ -33,3 +33,9 @@ jobs:
 
       - name: Exécuter les tests unitaires
         run: uv run pytest tests/unit
+
+      - name: Construire l'image API
+        run: docker build -f api/Dockerfile -t predictive-maintenance-api .
+
+      - name: Construire l'image Streamlit
+        run: docker build -f streamlit/Dockerfile -t predictive-maintenance-streamlit .
