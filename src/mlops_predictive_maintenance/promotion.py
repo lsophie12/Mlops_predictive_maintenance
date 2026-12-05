@@ -22,7 +22,9 @@ def promote_challenger_if_better(
     import mlflow
 
     mlflow.set_tracking_uri(
-        tracking_uri or os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
+        tracking_uri
+        or os.getenv("MLFLOW_TRACKING_URI")
+        or "sqlite:///mlflow.db"
     )
     client = mlflow.MlflowClient()
     challenger = client.get_model_version_by_alias(model_name, "challenger")

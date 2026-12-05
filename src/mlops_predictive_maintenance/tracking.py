@@ -39,7 +39,7 @@ def log_training_run(
     import mlflow.sklearn
 
     default_uri = f"sqlite:///{Path('mlflow.db').resolve()}"
-    uri = tracking_uri or os.getenv("MLFLOW_TRACKING_URI", default_uri)
+    uri = tracking_uri or os.getenv("MLFLOW_TRACKING_URI") or default_uri
     mlflow.set_tracking_uri(uri)
     mlflow.set_experiment(experiment_name)
 

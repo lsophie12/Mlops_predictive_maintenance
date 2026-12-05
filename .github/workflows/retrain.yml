@@ -69,14 +69,15 @@ jobs:
         run: uv sync --group training --group tracking
 
       - name: Entraîner et enregistrer le challenger
-        run: >-
-          uv run --no-sync python -m mlops_predictive_maintenance.training
-          --data-path data/predictive_maintenance.csv
-          --model "${{ inputs.model || 'random_forest' }}"
-          --features "${{ inputs.features || 'type,air_temperature_k,process_temperature_k,rotational_speed_rpm,torque_nm,tool_wear_min,temp_diff,power_w,tool_wear_torque' }}"
-          --parameters '${{ inputs.parameters || '{}' }}'
-          --output-dir models/challenger
-          --register-alias challenger
+        run: |
+          test -n "$MLFLOW_TRACKING_URI"
+          uv run --no-sync python -m mlops_predictive_maintenance.training \
+            --data-path data/predictive_maintenance.csv \
+            --model "${{ inputs.model || 'random_forest' }}" \
+            --features "${{ inputs.features || 'type,air_temperature_k,process_temperature_k,rotational_speed_rpm,torque_nm,tool_wear_min,temp_diff,power_w,tool_wear_torque' }}" \
+            --parameters '${{ inputs.parameters || '{}' }}' \
+            --output-dir models/challenger \
+            --register-alias challenger
         env:
           MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
