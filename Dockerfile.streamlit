@@ -1,0 +1,21 @@
+FROM python:3.12-slim
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /uvx /bin/
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+COPY pyproject.toml uv.lock ./
+COPY streamlit ./streamlit
+
+RUN uv sync \
+    --frozen \
+    --no-install-project \
+    --only-group streamlit
+
+EXPOSE 8501
+
+CMD ["streamlit", "run", "streamlit/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
