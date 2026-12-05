@@ -2056,8 +2056,10 @@ source = { editable = "." }
 
 [package.dev-dependencies]
 api = [
+    { name = "boto3" },
     { name = "fastapi" },
     { name = "httpx2" },
+    { name = "mlflow" },
     { name = "pandas" },
     { name = "uvicorn" },
 ]
@@ -2093,8 +2095,10 @@ training = [
 
 [package.metadata.requires-dev]
 api = [
+    { name = "boto3", specifier = ">=1.44.9" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "httpx2", specifier = ">=2.16.2" },
+    { name = "mlflow", specifier = ">=3.18.0" },
     { name = "pandas", specifier = ">=2.2,<3" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]

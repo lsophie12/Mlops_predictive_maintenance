@@ -22,8 +22,8 @@ COPY api ./api
 
 # Synchroniser l'environnement et installer les groupes nécessaires à l'API.
 # --frozen respecte exactement les versions de uv.lock.
-# Le groupe training est nécessaire car le pipeline chargé par l'API
-# dépend de scikit-learn et de XGBoost.
+# Le groupe training fournit scikit-learn et XGBoost pour le pipeline chargé.
+# Le groupe api fournit aussi MLflow pour charger l'alias champion.
 RUN uv sync \
     --frozen \
     --no-default-groups \

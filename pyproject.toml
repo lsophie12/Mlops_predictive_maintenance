@@ -15,8 +15,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 api = [
+    "boto3>=1.44.9",
     "fastapi>=0.165.0",
     "httpx2>=2.16.2",
+    "mlflow>=3.18.0",
     "pandas>=2.2,<3",
     "uvicorn>=0.54.0",
 ]

@@ -1,0 +1,114 @@
+name: Réentraînement challenger
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Modèle à entraîner"
+        required: false
+        default: "random_forest"
+        type: choice
+        options:
+          - logistic_regression
+          - random_forest
+          - xgboost
+      features:
+        description: "Features séparées par des virgules"
+        required: false
+        default: "type,air_temperature_k,process_temperature_k,rotational_speed_rpm,torque_nm,tool_wear_min,temp_diff,power_w,tool_wear_torque"
+        type: string
+      parameters:
+        description: "Hyperparamètres JSON du modèle sélectionné"
+        required: false
+        default: '{}'
+        type: string
+
+  workflow_call:
+    inputs:
+      model:
+        required: false
+        type: string
+        default: "random_forest"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retraining-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Installer Python
+        run: uv python install 3.12
+
+      - name: Télécharger le dataset depuis S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+          DATASET_S3_URI: ${{ secrets.DATASET_S3_URI }}
+        run: |
+          test -n "$DATASET_S3_URI"
+          aws s3 cp "$DATASET_S3_URI" data/predictive_maintenance.csv
+
+      - name: Installer les dépendances
+        run: uv sync --group training --group tracking
+
+      - name: Entraîner et enregistrer le challenger
+        run: >-
+          uv run --no-sync python -m mlops_predictive_maintenance.training
+          --data-path data/predictive_maintenance.csv
+          --model "${{ inputs.model || 'random_forest' }}"
+          --features "${{ inputs.features || 'type,air_temperature_k,process_temperature_k,rotational_speed_rpm,torque_nm,tool_wear_min,temp_diff,power_w,tool_wear_torque' }}"
+          --parameters '${{ inputs.parameters || '{}' }}'
+          --output-dir models/challenger
+          --register-alias challenger
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+          MODEL_VERSION: challenger-${{ github.run_number }}
+          DATASET_VERSION: ${{ github.sha }}
+
+      - name: Publier les artefacts du challenger
+        uses: actions/upload-artifact@v4
+        with:
+          name: challenger-${{ github.run_id }}
+          path: models/challenger/
+          retention-days: 30
+
+      - name: Envoyer la notification de challenger disponible
+        if: success()
+        uses: dawidd6/action-send-mail@v6
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: ${{ secrets.SMTP_PORT || 587 }}
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "Challenger MLflow disponible - maintenance prédictive"
+          to: ${{ secrets.ML_NOTIFICATION_TO }}
+          from: ${{ secrets.ML_NOTIFICATION_FROM }}
+          body: |
+            Un nouveau modèle challenger a été entraîné et enregistré dans MLflow.
+
+            Modèle : ${{ inputs.model || 'random_forest' }}
+            Alias MLflow : challenger
+            Workflow : ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            La promotion vers champion est volontairement manuelle.
+            Aucune promotion ni aucun redéploiement de l'API n'a été effectué.

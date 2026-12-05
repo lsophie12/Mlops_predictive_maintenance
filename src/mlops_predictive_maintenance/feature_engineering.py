@@ -15,6 +15,7 @@ RAW_FEATURES = [
 ]
 
 ENGINEERED_FEATURES = ["temp_diff", "power_w", "tool_wear_torque"]
+AVAILABLE_FEATURES = [*RAW_FEATURES, *ENGINEERED_FEATURES]
 
 
 def add_temp_diff(df: pd.DataFrame) -> pd.DataFrame:
@@ -75,3 +76,16 @@ def create_features(
     for feature_name in selected_features:
         result = FEATURE_FUNCTIONS[feature_name](result)
     return result
+
+
+def validate_selected_features(features: Iterable[str] | None = None) -> list[str]:
+    """Valide et normalise la liste des features utilisées par le modèle."""
+    selected_features = list(AVAILABLE_FEATURES if features is None else features)
+    if not selected_features:
+        raise ValueError("Au moins une feature doit être sélectionnée.")
+    unknown_features = set(selected_features) - set(AVAILABLE_FEATURES)
+    if unknown_features:
+        raise KeyError(f"Features inconnues : {sorted(unknown_features)}")
+    if len(selected_features) != len(set(selected_features)):
+        raise ValueError("La liste des features ne doit pas contenir de doublons.")
+    return selected_features

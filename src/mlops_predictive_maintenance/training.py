@@ -1,6 +1,7 @@
 """Préparation reproductible des données pour l'entraînement."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from .artifacts import (
     save_monitoring_reference,
 )
 from .evaluation import calculate_metrics, evaluate_test_set, find_best_threshold
-from .feature_engineering import RAW_FEATURES
+from .feature_engineering import RAW_FEATURES, validate_selected_features
 from .preprocessing import build_preprocessor
 from .tracking import log_training_run
 
@@ -133,13 +134,20 @@ def build_model(model_name: str, parameters: dict | None = None):
     )
 
 
-def build_pipeline(model_name: str, parameters: dict | None = None) -> Pipeline:
+def build_pipeline(
+    model_name: str,
+    parameters: dict | None = None,
+    selected_features: list[str] | None = None,
+) -> Pipeline:
     """Construit le pipeline de prétraitement et de classification."""
     return Pipeline(
         steps=[
             (
                 "preprocessor",
-                build_preprocessor(scale_numeric=model_name == "logistic_regression"),
+                build_preprocessor(
+                    scale_numeric=model_name == "logistic_regression",
+                    selected_features=selected_features,
+                ),
             ),
             ("model", build_model(model_name, parameters)),
         ]
@@ -153,9 +161,10 @@ def train_one_model(
     X_validation: pd.DataFrame,
     y_validation: pd.Series,
     parameters: dict | None = None,
+    selected_features: list[str] | None = None,
 ):
     """Entraîne un modèle et choisit son seuil F2 sur la validation."""
-    model = build_pipeline(model_name, parameters)
+    model = build_pipeline(model_name, parameters, selected_features)
     model.fit(X_train, y_train)
     probabilities = model.predict_proba(X_validation)[:, 1]
     threshold, _ = find_best_threshold(y_validation, probabilities)
@@ -168,11 +177,14 @@ def run_training(
     model_name: str = "all",
     folds: int = 5,
     output_dir: str | Path | None = None,
-    mlflow_enabled: bool = False,
     experiment_name: str = "predictive-maintenance",
     tracking_uri: str | None = None,
+    register_alias: str = "champion",
+    selected_features: list[str] | None = None,
+    parameters: dict[str, dict] | None = None,
 ):
-    """Entraîne le modèle demandé et évalue le résultat sur le test figé."""
+    """Entraîne le modèle demandé, l'évalue et l'enregistre dans MLflow."""
+    selected_features = validate_selected_features(selected_features)
     data = load_dataset(data_path)
     X_train, X_validation, X_test, y_train, y_validation, y_test = split_dataset(data)
 
@@ -185,6 +197,8 @@ def run_training(
             X_validation,
             y_validation,
             folds=folds,
+            parameters=parameters,
+            selected_features=selected_features,
         )
     else:
         champion_name = model_name
@@ -194,6 +208,8 @@ def run_training(
             y_train,
             X_validation,
             y_validation,
+            parameters=(parameters or {}).get(model_name, parameters),
+            selected_features=selected_features,
         )
 
     test_metrics = evaluate_test_set(model, X_test, y_test, threshold)
@@ -203,9 +219,12 @@ def run_training(
         "validation_metrics": validation_metrics,
         "test_metrics": test_metrics,
     }
+    if register_alias not in {"champion", "challenger"}:
+        raise ValueError("register_alias doit être 'champion' ou 'challenger'.")
+
     if output_dir is not None:
         output_path = Path(output_dir)
-        save_model(model, output_path / "champion_model.pkl")
+        save_model(model, output_path / f"{register_alias}_model.pkl")
         validation_probabilities = model.predict_proba(X_validation)[:, 1]
         save_monitoring_reference(
             X_validation,
@@ -222,18 +241,23 @@ def run_training(
                 "folds": folds,
                 "model_version": MODEL_VERSION,
                 "dataset_version": DATASET_VERSION,
+                "register_alias": register_alias,
+                "features": selected_features,
+                "parameters": parameters or {},
             },
             output_path / "training_metadata.json",
         )
-    if mlflow_enabled:
-        log_training_run(
-            model,
-            result,
-            data_path,
-            folds=folds,
-            experiment_name=experiment_name,
-            tracking_uri=tracking_uri,
-        )
+    log_training_run(
+        model,
+        result,
+        data_path,
+        folds=folds,
+        experiment_name=experiment_name,
+        tracking_uri=tracking_uri,
+        register_alias=register_alias,
+        selected_features=selected_features,
+        parameters=parameters or {},
+    )
     return result
 
 
@@ -260,11 +284,6 @@ def main() -> None:
         help="Dossier où sauvegarder le pipeline champion et ses métadonnées",
     )
     parser.add_argument(
-        "--mlflow",
-        action="store_true",
-        help="Enregistrer l'entraînement dans MLflow",
-    )
-    parser.add_argument(
         "--experiment-name",
         default="predictive-maintenance",
         help="Nom de l'expérience MLflow",
@@ -273,16 +292,44 @@ def main() -> None:
         "--tracking-uri",
         help="URI du tracking store MLflow, ou MLFLOW_TRACKING_URI",
     )
+    parser.add_argument(
+        "--register-alias",
+        choices=["champion", "challenger"],
+        default="champion",
+        help="Alias MLflow à affecter au modèle entraîné",
+    )
+    parser.add_argument(
+        "--features",
+        default=",".join(validate_selected_features()),
+        help="Features séparées par des virgules",
+    )
+    parser.add_argument(
+        "--parameters",
+        default="{}",
+        help="Hyperparamètres JSON pour le modèle demandé",
+    )
     args = parser.parse_args()
+
+    selected_features = [
+        feature.strip() for feature in args.features.split(",") if feature.strip()
+    ]
+    parsed_parameters = json.loads(args.parameters)
+    parameters = (
+        parsed_parameters
+        if any(model_name in parsed_parameters for model_name in MODEL_NAMES)
+        else {args.model: parsed_parameters}
+    )
 
     result = run_training(
         args.data_path,
         args.model,
         args.folds,
         args.output_dir,
-        args.mlflow,
         args.experiment_name,
         args.tracking_uri,
+        args.register_alias,
+        selected_features=selected_features,
+        parameters=parameters,
     )
     print(result)
 

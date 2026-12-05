@@ -1,5 +1,6 @@
 """Suivi des entraînements avec MLflow."""
 
+import json
 import os
 from pathlib import Path
 
@@ -29,6 +30,9 @@ def log_training_run(
     folds: int,
     experiment_name: str = "predictive-maintenance",
     tracking_uri: str | None = None,
+    register_alias: str = "champion",
+    selected_features: list[str] | None = None,
+    parameters: dict | None = None,
 ) -> str:
     """Enregistre le résultat d'un entraînement dans MLflow."""
     import mlflow  # noqa: I001
@@ -49,6 +53,9 @@ def log_training_run(
                 "model_version": os.getenv("MODEL_VERSION", "v1"),
                 "dataset_version": os.getenv("DATASET_VERSION", "v1"),
                 "dataset_sha256": dataset_sha256(data_path),
+                "register_alias": register_alias,
+                "features": json.dumps(selected_features or [], sort_keys=True),
+                "training_parameters": json.dumps(parameters or {}, sort_keys=True),
             }
         )
         mlflow.log_metrics(
@@ -57,9 +64,16 @@ def log_training_run(
                 **_flatten_metrics(result["test_metrics"], "test"),
             }
         )
-        mlflow.sklearn.log_model(
+        model_info = mlflow.sklearn.log_model(
             model,
-            name="champion_model",
+            name=f"{register_alias}_model",
+            registered_model_name="predictive-maintenance",
             skops_trusted_types=SKOPS_TRUSTED_TYPES,
+        )
+        client = mlflow.MlflowClient()
+        client.set_registered_model_alias(
+            name="predictive-maintenance",
+            alias=register_alias,
+            version=model_info.registered_model_version,
         )
     return run.info.run_id

@@ -9,6 +9,7 @@ from .feature_engineering import (
     ENGINEERED_FEATURES,
     RAW_FEATURES,
     create_features,
+    validate_selected_features,
 )
 
 
@@ -27,31 +28,35 @@ def validate_raw_schema(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, RAW_FEATURES].copy()
 
 
-def build_preprocessor(scale_numeric: bool = False) -> Pipeline:
-    """Construit le préprocesseur commun à l'entraînement et à l'inférence."""
-    numeric_transformer = (
-        Pipeline([("scaler", StandardScaler())]) if scale_numeric else "passthrough"
-    )
-    column_transformer = ColumnTransformer(
-        transformers=[
+def build_preprocessor(
+    scale_numeric: bool = False,
+    selected_features: list[str] | None = None,
+) -> Pipeline:
+    """Construit le préprocesseur avec les features demandées."""
+    selected_features = validate_selected_features(selected_features)
+    engineered_features = [
+        feature for feature in selected_features if feature in ENGINEERED_FEATURES
+    ]
+    categorical_features = [
+        feature for feature in selected_features if feature == "type"
+    ]
+    numerical_features = [feature for feature in selected_features if feature != "type"]
+    transformers = []
+    if categorical_features:
+        transformers.append(
             (
                 "categorical",
                 OneHotEncoder(handle_unknown="ignore", drop="first"),
-                ["type"],
-            ),
-            (
-                "numerical",
-                numeric_transformer,
-                [
-                    "air_temperature_k",
-                    "process_temperature_k",
-                    "rotational_speed_rpm",
-                    "torque_nm",
-                    "tool_wear_min",
-                    *ENGINEERED_FEATURES,
-                ],
-            ),
-        ],
+                categorical_features,
+            )
+        )
+    if numerical_features:
+        numeric_transformer = (
+            Pipeline([("scaler", StandardScaler())]) if scale_numeric else "passthrough"
+        )
+        transformers.append(("numerical", numeric_transformer, numerical_features))
+    column_transformer = ColumnTransformer(
+        transformers=transformers,
         remainder="drop",
     )
     return Pipeline(
@@ -64,7 +69,7 @@ def build_preprocessor(scale_numeric: bool = False) -> Pipeline:
                 "feature_engineering",
                 FunctionTransformer(
                     create_features,
-                    kw_args={"features": ENGINEERED_FEATURES},
+                    kw_args={"features": engineered_features},
                     validate=False,
                 ),
             ),

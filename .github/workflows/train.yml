@@ -1,0 +1,103 @@
+name: Entraînement classique et promotion
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "src/**"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Modèle ou comparaison des modèles"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - logistic_regression
+          - random_forest
+          - xgboost
+      features:
+        description: "Features séparées par des virgules"
+        required: true
+        default: "type,air_temperature_k,process_temperature_k,rotational_speed_rpm,torque_nm,tool_wear_min,temp_diff,power_w,tool_wear_torque"
+        type: string
+      parameters:
+        description: "Hyperparamètres JSON du modèle sélectionné"
+        required: true
+        default: '{}'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: training-main
+  cancel-in-progress: false
+
+jobs:
+  train-and-promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Installer Python
+        run: uv python install 3.12
+
+      - name: Télécharger le dataset depuis S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+          DATASET_S3_URI: ${{ secrets.DATASET_S3_URI }}
+        run: |
+          test -n "$DATASET_S3_URI"
+          aws s3 cp "$DATASET_S3_URI" data/predictive_maintenance.csv
+
+      - name: Installer les dépendances
+        run: uv sync --group training --group tracking
+
+      - name: Entraîner le candidat
+        run: >-
+          uv run --no-sync python -m mlops_predictive_maintenance.training
+          --data-path data/predictive_maintenance.csv
+          --model "${{ inputs.model || 'all' }}"
+          --features "${{ inputs.features || 'type,air_temperature_k,process_temperature_k,rotational_speed_rpm,torque_nm,tool_wear_min,temp_diff,power_w,tool_wear_torque' }}"
+          --parameters '${{ inputs.parameters || '{}' }}'
+          --output-dir models/candidate
+          --register-alias challenger
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+          MODEL_VERSION: candidate-${{ github.run_number }}
+          DATASET_VERSION: ${{ github.sha }}
+
+      - name: Appliquer la porte de promotion
+        run: >-
+          uv run --no-sync python -m mlops_predictive_maintenance.promotion
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+
+      - name: Publier les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ github.run_id }}
+          path: models/candidate/
+          retention-days: 30

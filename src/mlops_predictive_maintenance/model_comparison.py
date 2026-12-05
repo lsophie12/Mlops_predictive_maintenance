@@ -14,6 +14,7 @@ def compare_models(
     y_validation: pd.Series,
     parameters: dict[str, dict] | None = None,
     folds: int = 5,
+    selected_features: list[str] | None = None,
 ) -> pd.DataFrame:
     """Compare les modèles avec une validation croisée stratifiée."""
     parameters = parameters or {}
@@ -25,7 +26,9 @@ def compare_models(
     results = []
 
     for model_name in sorted(MODEL_NAMES):
-        pipeline = build_pipeline(model_name, parameters.get(model_name))
+        pipeline = build_pipeline(
+            model_name, parameters.get(model_name), selected_features
+        )
         probabilities = cross_val_predict(
             pipeline,
             X_train,
@@ -34,7 +37,9 @@ def compare_models(
             method="predict_proba",
             n_jobs=1,
         )[:, 1]
-        validation_pipeline = build_pipeline(model_name, parameters.get(model_name))
+        validation_pipeline = build_pipeline(
+            model_name, parameters.get(model_name), selected_features
+        )
         validation_pipeline.fit(X_train, y_train)
         validation_probabilities = validation_pipeline.predict_proba(X_validation)[:, 1]
         results.append(
@@ -65,6 +70,7 @@ def train_champion(
     y_validation: pd.Series,
     parameters: dict[str, dict] | None = None,
     folds: int = 5,
+    selected_features: list[str] | None = None,
 ):
     """Sélectionne le champion puis calcule son seuil F2 sur la validation."""
     results = compare_models(
@@ -74,9 +80,14 @@ def train_champion(
         y_validation,
         parameters,
         folds,
+        selected_features,
     )
     champion_name = results.iloc[0]["model"]
-    champion = build_pipeline(champion_name, (parameters or {}).get(champion_name))
+    champion = build_pipeline(
+        champion_name,
+        (parameters or {}).get(champion_name),
+        selected_features,
+    )
     champion.fit(X_train, y_train)
     probabilities = champion.predict_proba(X_validation)[:, 1]
     threshold, _ = find_best_threshold(y_validation, probabilities)

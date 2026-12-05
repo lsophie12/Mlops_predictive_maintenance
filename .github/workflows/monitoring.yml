@@ -1,0 +1,86 @@
+name: Monitoring et réentraînement
+
+on:
+  schedule:
+    # Exécution quotidienne à 02:00.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: monitoring-main
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Installer Python
+        run: uv python install 3.12
+
+      - name: Installer les dépendances du monitoring
+        run: uv sync --group monitoring --group training
+
+      - name: Télécharger les données de référence et les prédictions
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+          REFERENCE_S3_URI: ${{ secrets.MONITORING_REFERENCE_S3_URI }}
+          PREDICTIONS_S3_URI: ${{ secrets.PREDICTIONS_S3_URI }}
+        run: |
+          test -n "$REFERENCE_S3_URI"
+          test -n "$PREDICTIONS_S3_URI"
+          mkdir -p models/champion reports
+          aws s3 cp "$REFERENCE_S3_URI" models/champion/monitoring_reference.jsonl
+          mkdir -p reports/prediction_parts
+          aws s3 sync "$PREDICTIONS_S3_URI" reports/prediction_parts
+          find reports/prediction_parts -type f -name '*.json' -print0 \
+            | sort -z \
+            | xargs -0 cat > reports/predictions.jsonl
+
+      - name: Générer le rapport Evidently
+        id: monitoring
+        run: >-
+          uv run --no-sync python -m monitoring.run_monitoring
+
+      - name: Archiver les rapports de monitoring
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitoring-${{ github.run_id }}
+          path: reports/
+          retention-days: 30
+
+      - name: Déclencher le réentraînement du challenger
+        if: steps.monitoring.outputs.drift_detected == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh workflow run retrain.yml
+          --ref main
+          --field model=random_forest
+
+      - name: Résumer le résultat du monitoring
+        if: always()
+        run: |
+          {
+            echo "### Monitoring"
+            echo "- Dérive détectée : ${{ steps.monitoring.outputs.drift_detected || 'inconnu' }}"
+            echo "- Variables en dérive : ${{ steps.monitoring.outputs.drifted_columns || 'inconnu' }}"
+            echo "- Réentraînement du challenger : ${{ steps.monitoring.outputs.drift_detected == 'true' && 'déclenché' || 'non déclenché' }}"
+            echo "- Promotion : manuelle uniquement"
+          } >> "$GITHUB_STEP_SUMMARY"

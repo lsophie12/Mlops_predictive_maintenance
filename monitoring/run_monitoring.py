@@ -1,16 +1,14 @@
 import argparse
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
-from evidently import DataDefinition
-from evidently import Dataset
-from evidently import Report
+from evidently import DataDefinition, Dataset, Report
 from evidently.presets import DataDriftPreset
 
 from mlops_predictive_maintenance.feature_engineering import RAW_FEATURES
 from mlops_predictive_maintenance.training import load_dataset, rename_columns
-from monitoring.send_alert import send_alert
 
 MONITORING_COLUMNS = [*RAW_FEATURES, "failure_probability", "prediction"]
 
@@ -57,7 +55,7 @@ def load_prediction_data(path: str | Path) -> pd.DataFrame:
     missing_columns = set(required_columns) - set(data.columns)
     if missing_columns:
         raise ValueError(f"Colonnes manquantes dans les logs : {missing_columns}")
-    return data
+    return data.loc[:, MONITORING_COLUMNS]
 
 
 def get_drift_summary(data_drift_dict: dict) -> tuple[int, float]:
@@ -73,7 +71,7 @@ def generate_report(
     reference_path: str | Path,
     predictions_path: str | Path,
     output_dir: str | Path = "reports",
-) -> None:
+) -> bool:
     """Génère les rapports HTML et JSON de dérive."""
     reference_data = load_reference_data(reference_path)
     current_data = load_prediction_data(predictions_path)
@@ -97,10 +95,7 @@ def generate_report(
     data_stability.save_json(destination / "data_drift_report.json")
 
     drifted_columns, _drift_share = get_drift_summary(data_drift_dict)
-    alert_path = destination / "drift_alert.txt"
-    reasons = []
-    if drifted_columns >= 1:
-        reasons.append(f"Dérive détectée sur {drifted_columns} variable(s)")
+    drift_detected = drifted_columns >= 1
 
     (destination / "prediction_summary.json").write_text(
         json.dumps(
@@ -116,19 +111,27 @@ def generate_report(
         encoding="utf-8",
     )
 
-    if reasons:
-        alert_text = "Anomalie détectée : " + "; ".join(reasons)
-        alert_path.write_text(
-            alert_text + "\n",
-            encoding="utf-8",
-        )
-        send_alert(
-            alert_text=alert_text,
-            drifted_columns=drifted_columns,
-            report_path=destination / "data_drift_report.html",
-        )
-    elif alert_path.exists():
-        alert_path.unlink()
+    (destination / "drift_summary.json").write_text(
+        json.dumps(
+            {
+                "drift_detected": drift_detected,
+                "drifted_columns": drifted_columns,
+                "drift_share": _drift_share,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    github_output = os.getenv("GITHUB_OUTPUT")
+    if github_output:
+        with Path(github_output).open("a", encoding="utf-8") as output_file:
+            output_file.write(f"drifted_columns={drifted_columns}\n")
+            output_file.write(f"drift_share={_drift_share:.6f}\n")
+            output_file.write(f"drift_detected={str(drift_detected).lower()}\n")
+
+    print(f"Dérive détectée : {drift_detected} ({drifted_columns} variable(s))")
+    return drift_detected
 
 
 def main() -> None:
