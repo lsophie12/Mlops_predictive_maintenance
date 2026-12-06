@@ -40,4 +40,4 @@ CMD ["sh", "-c", "mlflow server \
     --artifacts-destination \"$MLFLOW_ARTIFACTS_DESTINATION\" \
     --serve-artifacts \
     --allowed-hosts \"*\" \
-    --cors-allowed-origins \"*\"]
+    --cors-allowed-origins \"*\""]
