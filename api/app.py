@@ -2,7 +2,6 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
 
 import pandas as pd
 import uvicorn
@@ -50,8 +49,6 @@ class PredictionRequest(BaseModel):
 def create_app(
     model_path: str | Path = "models/champion/champion_model.pkl",
     metadata_path: str | Path = "models/champion/training_metadata.json",
-    prediction_log_path: str | Path = "reports/predictions.jsonl",
-    prediction_s3_uri: str | None = None,
     model_uri: str | None = None,
 ) -> FastAPI:
     """Crée l'application avec le modèle et le seuil indiqués."""
@@ -80,23 +77,6 @@ def create_app(
         model = load_model(model_path)
         metadata = json.loads(Path(metadata_path).read_text(encoding="utf-8"))
     threshold = float(metadata["threshold"])
-    s3_client = None
-    s3_bucket = None
-    s3_prefix = None
-    if prediction_s3_uri:
-        if not prediction_s3_uri.startswith("s3://"):
-            raise ValueError("prediction_s3_uri doit commencer par s3://")
-        from urllib.parse import urlparse
-
-        parsed_uri = urlparse(prediction_s3_uri)
-        s3_bucket = parsed_uri.netloc
-        s3_prefix = parsed_uri.path.strip("/")
-        if not s3_bucket:
-            raise ValueError("prediction_s3_uri doit contenir un bucket S3")
-        import boto3
-
-        s3_client = boto3.client("s3")
-
     app = FastAPI(
         title="Predictive Maintenance API",
         description=(
@@ -136,20 +116,7 @@ def create_app(
             "threshold": threshold,
             "model": metadata["model"],
         }
-        log_path = Path(prediction_log_path)
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("a", encoding="utf-8") as log_file:
-            log_file.write(json.dumps(prediction_record) + "\n")
-
-        if s3_client is not None:
-            object_name = f"{timestamp:%Y/%m/%d}/{timestamp:%H%M%S}-{uuid4().hex}.json"
-            object_key = f"{s3_prefix}/{object_name}" if s3_prefix else object_name
-            s3_client.put_object(
-                Bucket=s3_bucket,
-                Key=object_key,
-                Body=(json.dumps(prediction_record) + "\n").encode("utf-8"),
-                ContentType="application/json",
-            )
+        print(json.dumps(prediction_record, ensure_ascii=False), flush=True)
         return {
             "prediction": prediction,
             "failure_probability": probability,
@@ -163,8 +130,6 @@ def create_app(
 app = create_app(
     os.getenv("MODEL_PATH", "models/champion/champion_model.pkl"),
     os.getenv("METADATA_PATH", "models/champion/training_metadata.json"),
-    os.getenv("PREDICTION_LOG_PATH", "reports/predictions.jsonl"),
-    os.getenv("PREDICTIONS_S3_URI"),
     os.getenv("MODEL_URI"),
 )
 

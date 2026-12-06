@@ -19,7 +19,7 @@ class DummyModel:
         return [[0.2, 0.8]]
 
 
-def test_predict_returns_probability_and_prediction(tmp_path, monkeypatch):
+def test_predict_returns_probability_and_prediction(tmp_path, monkeypatch, capsys):
     model_path = tmp_path / "model.pkl"
     metadata_path = tmp_path / "metadata.json"
     import pickle
@@ -31,8 +31,7 @@ def test_predict_returns_probability_and_prediction(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("api.app.load_model", lambda path: DummyModel())
 
-    log_path = tmp_path / "predictions.jsonl"
-    client = TestClient(create_app(model_path, metadata_path, log_path))
+    client = TestClient(create_app(model_path, metadata_path))
     response = client.post(
         "/predict",
         json={
@@ -50,4 +49,6 @@ def test_predict_returns_probability_and_prediction(tmp_path, monkeypatch):
     assert response.json()["prediction"] == 1
     assert response.json()["failure_probability"] == 0.8
     assert response.json()["model_version"] == "unknown"
-    assert log_path.exists()
+    log_record = json.loads(capsys.readouterr().out)
+    assert log_record["prediction"] == 1
+    assert log_record["failure_probability"] == 0.8
