@@ -7,7 +7,11 @@ from pathlib import Path
 import requests
 
 
-def send_batch(fixture_path: str | Path, api_url: str) -> int:
+def send_batch(
+    fixture_path: str | Path,
+    api_url: str,
+    timeout: float = 60,
+) -> int:
     """Envoie toutes les requêtes d'un fichier JSONL et retourne leur nombre."""
     sent_count = 0
     endpoint = f"{api_url.rstrip('/')}/predict"
@@ -24,7 +28,7 @@ def send_batch(fixture_path: str | Path, api_url: str) -> int:
                     f"JSON invalide ligne {line_number} : {error}"
                 ) from error
 
-            response = requests.post(endpoint, json=payload, timeout=10)
+            response = requests.post(endpoint, json=payload, timeout=timeout)
             response.raise_for_status()
             sent_count += 1
 
@@ -41,9 +45,15 @@ def main() -> None:
         default="http://127.0.0.1:8000",
         help="URL de base de l'API",
     )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=60,
+        help="Délai maximal en secondes pour chaque requête",
+    )
     args = parser.parse_args()
 
-    sent_count = send_batch(args.fixture_path, args.api_url)
+    sent_count = send_batch(args.fixture_path, args.api_url, args.timeout)
     print(f"{sent_count} prédictions envoyées.")
 
 
