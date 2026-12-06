@@ -128,8 +128,12 @@ def generate_report(
 
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
-    data_stability.save_html(destination / "data_drift_report.html")
-    data_stability.save_json(destination / "data_drift_report.json")
+    html_report_path = destination / "data_drift_report.html"
+    json_report_path = destination / "data_drift_report.json"
+    data_stability.save_html(str(html_report_path))
+    data_stability.save_json(str(json_report_path))
+    if not html_report_path.is_file() or not json_report_path.is_file():
+        raise RuntimeError("Evidently n'a pas généré les rapports HTML et JSON.")
 
     drifted_columns, _drift_share = get_drift_summary(data_drift_dict)
     drift_detected = drifted_columns >= 1
