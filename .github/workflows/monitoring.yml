@@ -55,7 +55,7 @@ jobs:
           mkdir -p data reports
           aws s3 cp "$DATASET_S3_URI" data/predictive_maintenance.csv
           gcloud logging read \
-            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$API_CLOUD_RUN_SERVICE\" AND textPayload:\"machine_id\"" \
+            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$API_CLOUD_RUN_SERVICE\" AND (jsonPayload.air_temperature_k:* OR textPayload:\"air_temperature_k\")" \
             --project="$GCP_PROJECT_ID" \
             --freshness=7d \
             --limit=5000 \
