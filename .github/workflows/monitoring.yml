@@ -69,6 +69,11 @@ jobs:
             --current-path data/api_logs.json \
             --sample-size 5000
 
+      - name: Vérifier les rapports générés
+        run: |
+          echo "Contenu du dossier reports :"
+          find reports -maxdepth 1 -type f -print
+
       - name: Archiver les rapports de monitoring
         uses: actions/upload-artifact@v4
         with:
