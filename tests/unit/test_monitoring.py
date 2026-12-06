@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -146,10 +147,10 @@ def test_generate_report_writes_reports_and_github_outputs(tmp_path, monkeypatch
             }
 
         def save_html(self, path):
-            path.write_text("html", encoding="utf-8")
+            Path(path).write_text("html", encoding="utf-8")
 
         def save_json(self, path):
-            path.write_text("{}", encoding="utf-8")
+            Path(path).write_text("{}", encoding="utf-8")
 
     class FakeReport:
         def __init__(self, presets):

@@ -22,4 +22,6 @@ CMD ["sh", "-c", "mlflow server \
     --port ${PORT:-8080} \
     --backend-store-uri \"$MLFLOW_BACKEND_STORE_URI\" \
     --artifacts-destination \"$MLFLOW_ARTIFACTS_DESTINATION\" \
-    --serve-artifacts"]
+    --serve-artifacts \
+    --allowed-hosts \"*\" \
+    --cors-allowed-origins \"*\"]
