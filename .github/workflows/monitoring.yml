@@ -35,28 +35,39 @@ jobs:
       - name: Installer les dépendances du monitoring
         run: uv sync --group monitoring --group training
 
-      - name: Télécharger les données de référence et les prédictions
+      - name: Authentifier Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Télécharger le dataset et les logs de l'API
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
-          REFERENCE_S3_URI: ${{ secrets.MONITORING_REFERENCE_S3_URI }}
-          PREDICTIONS_S3_URI: ${{ secrets.PREDICTIONS_S3_URI }}
+          DATASET_S3_URI: ${{ secrets.DATASET_S3_URI }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          API_CLOUD_RUN_SERVICE: ${{ secrets.API_CLOUD_RUN_SERVICE }}
         run: |
-          test -n "$REFERENCE_S3_URI"
-          test -n "$PREDICTIONS_S3_URI"
-          mkdir -p models/champion reports
-          aws s3 cp "$REFERENCE_S3_URI" models/champion/monitoring_reference.jsonl
-          mkdir -p reports/prediction_parts
-          aws s3 sync "$PREDICTIONS_S3_URI" reports/prediction_parts
-          find reports/prediction_parts -type f -name '*.json' -print0 \
-            | sort -z \
-            | xargs -0 cat > reports/predictions.jsonl
+          test -n "$DATASET_S3_URI"
+          test -n "$GCP_PROJECT_ID"
+          test -n "$API_CLOUD_RUN_SERVICE"
+          mkdir -p data reports
+          aws s3 cp "$DATASET_S3_URI" data/predictive_maintenance.csv
+          gcloud logging read \
+            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$API_CLOUD_RUN_SERVICE\" AND textPayload:\"machine_id\"" \
+            --project="$GCP_PROJECT_ID" \
+            --freshness=7d \
+            --limit=5000 \
+            --format=json > data/api_logs.json
 
       - name: Générer le rapport Evidently
         id: monitoring
         run: >-
-          uv run --no-sync python -m monitoring.run_monitoring
+          uv run --no-sync python -m monitoring.run_monitoring \
+            --reference-path data/predictive_maintenance.csv \
+            --current-path data/api_logs.json \
+            --sample-size 5000
 
       - name: Archiver les rapports de monitoring
         uses: actions/upload-artifact@v4

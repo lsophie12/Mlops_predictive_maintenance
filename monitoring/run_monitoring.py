@@ -7,10 +7,15 @@ import pandas as pd
 from evidently import DataDefinition, Dataset, Report
 from evidently.presets import DataDriftPreset
 
-from mlops_predictive_maintenance.feature_engineering import RAW_FEATURES
+from mlops_predictive_maintenance.feature_engineering import (
+    AVAILABLE_FEATURES,
+    ENGINEERED_FEATURES,
+    RAW_FEATURES,
+    create_features,
+)
 from mlops_predictive_maintenance.training import load_dataset, rename_columns
 
-MONITORING_COLUMNS = [*RAW_FEATURES, "failure_probability", "prediction"]
+MONITORING_COLUMNS = AVAILABLE_FEATURES
 
 NUMERICAL_COLUMNS = [
     "air_temperature_k",
@@ -18,10 +23,10 @@ NUMERICAL_COLUMNS = [
     "rotational_speed_rpm",
     "torque_nm",
     "tool_wear_min",
-    "failure_probability",
+    *ENGINEERED_FEATURES,
 ]
 
-CATEGORICAL_COLUMNS = ["type", "prediction"]
+CATEGORICAL_COLUMNS = ["type"]
 
 DATA_DEFINITION = DataDefinition(
     numerical_columns=NUMERICAL_COLUMNS,
@@ -29,33 +34,64 @@ DATA_DEFINITION = DataDefinition(
 )
 
 
-def load_reference_data(path: str | Path) -> pd.DataFrame:
-    """Charge le jeu de référence du monitoring, issu du jeu de validation."""
+def load_monitoring_data(
+    path: str | Path,
+    *,
+    sample_size: int | None = 5000,
+) -> pd.DataFrame:
+    """Charge les features d'un CSV de référence ou des logs JSON de l'API."""
     if str(path).endswith(".jsonl"):
         data = pd.read_json(path, lines=True)
+    elif str(path).endswith(".json"):
+        data = pd.read_json(path)
     else:
         data = rename_columns(load_dataset(path))
 
-    missing_columns = set(MONITORING_COLUMNS) - set(data.columns)
+    if not set(RAW_FEATURES).issubset(data.columns):
+        data = _extract_api_log_payloads(data)
+
+    missing_columns = set(RAW_FEATURES) - set(data.columns)
     if missing_columns:
         raise ValueError(
-            "Colonnes manquantes dans le jeu de référence : "
-            f"{sorted(missing_columns)}"
+            f"Colonnes brutes manquantes pour le monitoring : {sorted(missing_columns)}"
         )
-    return data.loc[:, MONITORING_COLUMNS]
+
+    data = create_features(data.loc[:, RAW_FEATURES])
+    if sample_size is not None:
+        if sample_size <= 0:
+            raise ValueError("sample_size doit être positif ou None.")
+        data = data.sample(n=min(sample_size, len(data)), random_state=42)
+    return data.loc[:, MONITORING_COLUMNS].reset_index(drop=True)
 
 
-def load_prediction_data(path: str | Path) -> pd.DataFrame:
-    """Charge les données du batch de prédictions pour le monitoring."""
-    data = pd.read_json(path, lines=True)
-    if data.empty:
-        raise ValueError("Le fichier de prédictions est vide.")
+def _extract_api_log_payloads(logs: pd.DataFrame) -> pd.DataFrame:
+    """Extrait les prédictions JSON présentes dans les logs Cloud Run."""
+    extracted = []
+    for record in logs.to_dict(orient="records"):
+        payload = record.get("jsonPayload")
+        if isinstance(payload, dict):
+            candidate = payload
+        else:
+            text_payload = record.get("textPayload", "")
+            try:
+                candidate = json.loads(text_payload)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if not isinstance(candidate, dict):
+                continue
+        if set(RAW_FEATURES).issubset(candidate):
+            extracted.append(candidate)
 
-    required_columns = [*MONITORING_COLUMNS, "threshold"]
-    missing_columns = set(required_columns) - set(data.columns)
-    if missing_columns:
-        raise ValueError(f"Colonnes manquantes dans les logs : {missing_columns}")
-    return data.loc[:, MONITORING_COLUMNS]
+    if not extracted:
+        raise ValueError(
+            "Aucune requête API exploitable dans les logs : "
+            f"les colonnes attendues sont {RAW_FEATURES}."
+        )
+    return pd.DataFrame(extracted)
+
+
+load_reference_data = load_monitoring_data
+load_current_data = load_monitoring_data
 
 
 def get_drift_summary(data_drift_dict: dict) -> tuple[int, float]:
@@ -69,12 +105,13 @@ def get_drift_summary(data_drift_dict: dict) -> tuple[int, float]:
 
 def generate_report(
     reference_path: str | Path,
-    predictions_path: str | Path,
+    current_path: str | Path,
     output_dir: str | Path = "reports",
+    sample_size: int | None = 5000,
 ) -> bool:
     """Génère les rapports HTML et JSON de dérive."""
-    reference_data = load_reference_data(reference_path)
-    current_data = load_prediction_data(predictions_path)
+    reference_data = load_reference_data(reference_path, sample_size=sample_size)
+    current_data = load_current_data(current_path, sample_size=sample_size)
 
     parsed_reference = Dataset.from_pandas(
         reference_data,
@@ -97,14 +134,11 @@ def generate_report(
     drifted_columns, _drift_share = get_drift_summary(data_drift_dict)
     drift_detected = drifted_columns >= 1
 
-    (destination / "prediction_summary.json").write_text(
+    (destination / "monitoring_summary.json").write_text(
         json.dumps(
             {
-                "total_predictions": len(current_data),
-                "average_failure_probability": float(
-                    current_data["failure_probability"].mean()
-                ),
-                "positive_prediction_rate": float(current_data["prediction"].mean()),
+                "reference_rows": len(reference_data),
+                "current_rows": len(current_data),
             },
             indent=2,
         ),
@@ -140,24 +174,31 @@ def main() -> None:
     )
     parser.add_argument(
         "--reference-path",
-        default="models/champion/monitoring_reference.jsonl",
-        help="Jeu de référence avec les features et sorties de validation",
+        default="data/predictive_maintenance.csv",
+        help="CSV S3 utilisé pour construire le jeu de référence",
     )
     parser.add_argument(
-        "--predictions-path",
-        default="reports/predictions.jsonl",
-        help="Logs JSONL des prédictions API",
+        "--current-path",
+        default="data/api_logs.json",
+        help="Logs JSON Cloud Run contenant les requêtes de l'API",
     )
     parser.add_argument(
         "--output-dir",
         default="reports",
         help="Dossier de sortie des rapports",
     )
+    parser.add_argument(
+        "--sample-size",
+        type=int,
+        default=5000,
+        help="Nombre maximal de lignes échantillonnées dans chaque jeu",
+    )
     args = parser.parse_args()
     generate_report(
         args.reference_path,
-        args.predictions_path,
+        args.current_path,
         args.output_dir,
+        args.sample_size,
     )
 
 
