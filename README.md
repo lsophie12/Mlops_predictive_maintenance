@@ -27,7 +27,7 @@ La promotion du challenger en champion et le rollback restent des opérations co
 
 ## 2. Architecture
 
-![Architecture MLOps](docs/archi.png)
+<img width="1534" height="1080" alt="Capture d&#39;écran 2026-12-10 095433" src="https://github.com/user-attachments/assets/2109954a-6bb2-46ad-b606-b4f9023c7f88" />
 
 Le flux principal est le suivant :
 
